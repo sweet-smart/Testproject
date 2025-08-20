@@ -1,9 +1,27 @@
 const express = require("express");
+const mongoose = require("mongoose");
+const Product = require("./productmodel");
+
 const app = express();
-app.use(express.json()); // Middleware to parse JSON bodies
+app.use(express.json());
+
 const PORT = process.env.PORT || 8000;
 
-// Sample APLS Drug List with categories and new fields
+// MongoDB connection
+const MONGODB_URL =
+  "mongodb+srv://dsamnewt:loveandmdeath@cluster0.yhfav9k.mongodb.net/testdb?retryWrites=true&w=majority&appName=Cluster0";
+
+mongoose
+  .connect(MONGODB_URL)
+  .then(() => {
+    console.log("✅ Connected to MongoDB");
+    app.listen(PORT, () => {
+      console.log(`🚀 Server running on http://localhost:${PORT}`);
+    });
+  })
+  .catch((err) => console.error("❌ MongoDB connection error:", err));
+
+/* ---------------- Drugs Routes (Static Data) ---------------- */
 const Drugs = [
   {
     id: 1,
@@ -33,112 +51,140 @@ const Drugs = [
     lowStock: true,
     nonPrescription: false,
   },
-  {
-    id: 3,
-    name: "Atropine",
-    indication: "Bradycardia",
-    dose: "0.02 mg/kg IV/IO",
-    route: ["IV", "IO"],
-    notes: "Min dose 0.1 mg, max 0.5 mg per dose",
-    category: "emergency",
-    manufacturer: "GSK",
-    prescription: true,
-    formatted: "0.02 mg/kg IV/IO (min 0.1 mg, max 0.5 mg)",
-    lowStock: false,
-    nonPrescription: false,
-  },
-  {
-    id: 4,
-    name: "Amoxicillin",
-    indication: "Bacterial infections",
-    dose: "25–50 mg/kg/day orally in divided doses",
-    route: ["Oral"],
-    notes: "Common antibiotic for respiratory infections",
-    category: "antibiotic",
-    manufacturer: "Cipla",
-    prescription: true,
-    formatted: "25–50 mg/kg/day orally in divided doses",
-    lowStock: false,
-    nonPrescription: false,
-  },
-  {
-    id: 5,
-    name: "Ceftriaxone",
-    indication: "Severe bacterial infections",
-    dose: "50–75 mg/kg/day IV/IM",
-    route: ["IV", "IM"],
-    notes: "Avoid in newborns with jaundice",
-    category: "antibiotic",
-    manufacturer: "Roche",
-    prescription: true,
-    formatted: "50–75 mg/kg/day IV/IM",
-    lowStock: false,
-    nonPrescription: false,
-  },
 ];
 
-// Route to get all drugs
-app.get("/drugs", (req, res) => {
-  res.json(Drugs);
-});
-
-// Route to get only antibiotics
-app.get("/drugs/antibiotics", (req, res) => {
-  const antibiotics = Drugs.filter((drug) => drug.category === "antibiotic");
-  res.json(antibiotics);
-});
-
-// Route to get only names
-app.get("/drugs/name", (req, res) => {
-  const drugNames = Drugs.map((each) => each.name.toLowerCase());
-  res.json(drugNames);
-});
-
-// Route to get drugs by category (POST)
+app.get("/drugs", (req, res) => res.json(Drugs));
+app.get("/drugs/antibiotics", (req, res) =>
+  res.json(Drugs.filter((d) => d.category === "antibiotic"))
+);
+app.get("/drugs/name", (req, res) =>
+  res.json(Drugs.map((d) => d.name.toLowerCase()))
+);
 app.post("/drugs/category", (req, res) => {
   const { category } = req.body;
-  if (!category) {
-    return res.status(400).json({ message: "Please provide a category..." });
-  }
-  const drugsByCategory = Drugs.filter(
-    (each) => each.category.toLowerCase() === category.toLowerCase()
+  if (!category)
+    return res.status(400).json({ message: "Please provide category" });
+  res.json(
+    Drugs.filter((d) => d.category.toLowerCase() === category.toLowerCase())
   );
-  res.json(drugsByCategory);
 });
+app.get("/drugs/names-manufacturer", (req, res) =>
+  res.json(
+    Drugs.map((d) => ({ drugName: d.name, manufacturer: d.manufacturer }))
+  )
+);
+app.get("/drugs/prescription", (req, res) =>
+  res.json(Drugs.filter((d) => d.prescription))
+);
+app.all("/drugs/manufacturer-count", (req, res) => {
+  const manufacturer = req.body.manufacturer || req.query.manufacturer;
+  if (!manufacturer)
+    return res.status(400).json({ message: "Manufacturer is required" });
 
-// Get names & manufacturer
-app.get("/drugs/names-manufacturer", (req, res) => {
-  const drugsNamesAndManufacturer = Drugs.map((each) => ({
-    drugName: each.name,
-    manufacturer: each.manufacturer,
-  }));
-  res.json(drugsNamesAndManufacturer);
-});
-
-// Get prescription-only drugs
-app.get("/drugs/prescription", (req, res) => {
-  const prescriptionDrugs = Drugs.filter((each) => each.prescription === true);
-  res.json(prescriptionDrugs);
-});
-
-// Count drugs from a manufacturer
-app.post("/drugs/manufacturer-count", (req, res) => {
-  if (!req.body || !req.body.manufacturer) {
-    return res
-      .status(400)
-      .json({ message: "Please provide a manufacturer name." });
-  }
-
-  const { manufacturer } = req.body;
-  const manufacturerCount = Drugs.filter(
-    (each) => each.manufacturer.toLowerCase() === manufacturer.toLowerCase()
+  const manufacturerDrugs = Drugs.filter(
+    (d) => d.manufacturer.toLowerCase() === manufacturer.toLowerCase()
   );
-
-  res.json({ count: manufacturerCount.length });
+  res.json({ message: "success", count: manufacturerDrugs.length });
 });
 
+/* ---------------- Product Routes (MongoDB) ---------------- */
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server is running on http://localhost:${PORT}`);
+// Get all products
+app.get("/all-product", async (req, res) => {
+  try {
+    const products = await Product.find();
+    res.json(products);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 });
+
+// Create product
+app.post("/create-product", async (req, res) => {
+  try {
+    const { name, price, image, quantity, stock } = req.body;
+    if (!name || !price) {
+      return res.status(400).json({ message: "Please provide all fields" });
+    }
+    const newProduct = new Product({ name, price, image, quantity, stock });
+    await newProduct.save();
+    res
+      .status(201)
+      .json({ message: "Product created successfully", newProduct });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Get one product
+app.get("/one-product/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const product = await Product.findById(id);
+    if (!product) return res.status(404).json({ message: "Product not found" });
+    res.json({ message: "success", product });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Update product (PUT)
+app.put("/edit-product/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { instock, name, price, image, quantity } = req.body;
+
+    const updatedProduct = await Product.findByIdAndUpdate(
+      id,
+      { instock, name, price, image, quantity },
+      { new: true }
+    );
+
+    if (!updatedProduct) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+
+    res.json({ message: "Product updated successfully", updatedProduct });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Partial update (PATCH)
+app.patch("/update-product/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name } = req.body;
+
+    const existingProduct = await Product.findById(id);
+
+    if (!existingProduct) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+
+    if (name) existingProduct.name = name;
+
+    await existingProduct.save();
+
+    return res.status(200).json({
+      message: "Product updated successfully",
+      existingProduct,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+ 
+
+app.delete("/delete-product/:id", async (req, res) => {
+
+  const { id } = req.body
+
+  const deletedProduct = await Product.findByIdAndDelete(id);
+
+
+  res.status(200).json({
+    message: "Product deleted successfully",
+    deletedProduct,
+  });
+}
